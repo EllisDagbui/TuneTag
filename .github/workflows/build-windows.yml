@@ -1,0 +1,76 @@
+name: Build Windows Desktop Release
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore TuneTag.sln
+
+      - name: Build Release configuration
+        run: dotnet build TuneTag.sln --configuration Release --no-restore
+
+      - name: Run automated unit & performance tests
+        run: dotnet test TuneTag/TuneTag.Tests/TuneTag.Tests.csproj --configuration Release --no-build --verbosity normal
+
+      - name: Publish self-contained win-x64 single-file executable
+        run: |
+          dotnet publish TuneTag/TuneTag.App/TuneTag.App.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=None `
+            --output publish/win-x64
+
+      - name: Prepare Release directory
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path Release | Out-Null
+          Copy-Item -Path "publish/win-x64/TuneTag.exe" -Destination "Release/TuneTag.exe" -Force
+          if (-not (Test-Path "Release/TuneTag.exe")) {
+            throw "Expected Release/TuneTag.exe was not generated."
+          }
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Windows Installer (TuneTag-Setup.exe)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = (Get-Command iscc.exe -ErrorAction Stop).Source
+          }
+          & $iscc "installer/TuneTag.iss"
+          if (-not (Test-Path "Release/TuneTag-Setup.exe")) {
+            throw "Expected Release/TuneTag-Setup.exe was not generated."
+          }
+
+      - name: Upload TuneTag Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuneTag-Windows-x64-Release
+          path: |
+            Release/TuneTag.exe
+            Release/TuneTag-Setup.exe
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+{
+  "name": "TuneTag",
+  "description": "Automatic music identification, evidence-based confidence scoring, mismatch detection, and bulk metadata editor for Windows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

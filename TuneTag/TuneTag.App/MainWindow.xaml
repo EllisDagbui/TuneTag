@@ -1,0 +1,179 @@
+<Window x:Class="TuneTag.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TuneTag — Automatic Music Identification &amp; Tag Editor"
+        Width="1380" Height="860" MinWidth="1060" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
+        Drop="OnWindowDrop"
+        DragOver="OnWindowDragOver">
+
+    <Window.InputBindings>
+        <KeyBinding Key="O" Modifiers="Control" Command="{Binding ScanFolderCommand}" />
+        <KeyBinding Key="I" Modifiers="Control" Command="{Binding IdentifySelectedCommand}" />
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding ApplyApprovedSelectedCommand}" />
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Sidebar Navigation -->
+        <Border Grid.Column="0" Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,0,1,0">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Top" Margin="16,18,16,14">
+                    <TextBlock Text="TuneTag" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    <TextBlock Text="Audio Fingerprint &amp; Tag Studio" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,0" />
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Bottom" Margin="12,0,12,14">
+                    <Border Background="{StaticResource BgSurfaceBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8">
+                        <StackPanel>
+                            <TextBlock Text="{Binding ProgressSummary}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                            <ProgressBar Value="{Binding ProgressPercent}" Maximum="100" Height="4" Margin="0,6,0,0" Background="#252932" Foreground="{StaticResource AccentBrush}" BorderThickness="0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Margin="0,4,0,0">
+                    <RadioButton Style="{StaticResource NavButtonStyle}" Content="Dashboard" GroupName="MainNav" Command="{Binding NavigateCommand}" CommandParameter="Dashboard" />
+                    <RadioButton Style="{StaticResource NavButtonStyle}" Content="Music Library" GroupName="MainNav" IsChecked="True" Command="{Binding NavigateCommand}" CommandParameter="MusicLibrary" />
+                    <RadioButton Style="{StaticResource NavButtonStyle}" Content="Identify Music" GroupName="MainNav" Command="{Binding NavigateCommand}" CommandParameter="IdentifyMusic" />
+                    <RadioButton Style="{StaticResource NavButtonStyle}" Content="Needs Review" GroupName="MainNav" Command="{Binding NavigateCommand}" CommandParameter="NeedsReview" />
+                    <RadioButton Style="{StaticResource NavButtonStyle}" Content="Duplicates" GroupName="MainNav" Command="{Binding NavigateCommand}" CommandParameter="Duplicates" />
+                    <RadioButton Style="{StaticResource NavButtonStyle}" Content="Artwork" GroupName="MainNav" Command="{Binding NavigateCommand}" CommandParameter="Artwork" />
+                    <RadioButton Style="{StaticResource NavButtonStyle}" Content="Settings" GroupName="MainNav" Command="{Binding NavigateCommand}" CommandParameter="Settings" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Main Workspace -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="54" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Compact Commercial Desktop Toolbar -->
+            <Border Grid.Row="0" Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,0,0,1" Padding="16,0">
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Add Files" Command="{Binding ScanFilesCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Scan Folder" Command="{Binding ScanFolderCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource PrimaryButtonStyle}" Content="Identify Selected" Command="{Binding IdentifySelectedCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Apply Approved" Command="{Binding ApplyApprovedSelectedCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Pause / Resume" Command="{Binding TogglePauseCommand}" Margin="0,0,6,0" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Cancel" Command="{Binding CancelActiveOperationCommand}" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox Width="240" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" ToolTip="Filter by filename, title, artist, or album" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Notice / Status Strip -->
+            <Border Grid.Row="1" Background="#1D222B" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,0,0,1" Padding="16,6">
+                <DockPanel>
+                    <TextBlock Text="{Binding StatusBannerMessage}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <TextBlock Text="Tracks: " Foreground="{StaticResource TextMutedBrush}" FontSize="12" />
+                        <TextBlock Text="{Binding TotalTracksCount}" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,12,0" />
+                        <TextBlock Text="Very High: " Foreground="{StaticResource TextMutedBrush}" FontSize="12" />
+                        <TextBlock Text="{Binding VeryHighConfidenceCount}" Foreground="{StaticResource SemanticGreenBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,12,0" />
+                        <TextBlock Text="Needs Review: " Foreground="{StaticResource TextMutedBrush}" FontSize="12" />
+                        <TextBlock Text="{Binding MediumLowConfidenceCount}" Foreground="{StaticResource SemanticAmberBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,12,0" />
+                        <TextBlock Text="Unidentified: " Foreground="{StaticResource TextMutedBrush}" FontSize="12" />
+                        <TextBlock Text="{Binding UnidentifiedCount}" Foreground="{StaticResource SemanticRedBrush}" FontSize="12" FontWeight="SemiBold" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Music Library Table + Detailed Side-by-Side Inspector -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="380" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Virtualized High-Density Music Library DataGrid -->
+                <DataGrid Grid.Column="0"
+                          ItemsSource="{Binding FilteredTracks}"
+                          SelectedItem="{Binding SelectedTrack}"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling">
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="36" />
+                        <DataGridTextColumn Header="Art" Binding="{Binding ArtworkStatusDisplay}" Width="72" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Filename" Binding="{Binding FileName}" Width="210" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Title" Binding="{Binding DisplayTitle}" Width="180" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Artist" Binding="{Binding DisplayArtist}" Width="150" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Album" Binding="{Binding DisplayAlbum}" Width="150" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Confidence" Binding="{Binding ConfidenceDisplay}" Width="140" IsReadOnly="True">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="ToolTip" Value="{Binding ConfidenceTooltip}" />
+                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="Match Status" Binding="{Binding MatchStatusDisplay}" Width="160" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Status" Binding="{Binding EditStatusDisplay}" Width="110" IsReadOnly="True" />
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Right Inspector Panel: Original vs Proposed Metadata -->
+                <Border Grid.Column="1" Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1,0,0,0" Padding="16">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Track Inspector" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+
+                            <TextBlock Text="ORIGINAL FILE" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6" />
+                            <Border Background="{StaticResource BgSurfaceBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedTrack.FileName, FallbackValue='Select a song from the library'}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.OriginalMetadata.Title, StringFormat='Title: {0}'}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.OriginalMetadata.Artist, StringFormat='Artist: {0}'}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.OriginalMetadata.Album, StringFormat='Album: {0}'}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="PROPOSED IDENTIFICATION" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6" />
+                            <Border Background="{StaticResource BgSurfaceBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedTrack.Record.ProposedMetadata.Title, FallbackValue='Not identified yet'}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.ProposedMetadata.Artist, StringFormat='Artist: {0}'}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.ProposedMetadata.Album, StringFormat='Album: {0}'}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.ProposedMetadata.Year, StringFormat='Year: {0}'}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.ProposedMetadata.MusicBrainzRecordingId, StringFormat='MB Recording: {0}'}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="CONFIDENCE &amp; MISMATCH EVIDENCE" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6" />
+                            <Border Background="{StaticResource BgSurfaceBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedTrack.ConfidenceDisplay, FallbackValue='—'}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.Mismatch.PrimaryNotice, FallbackValue='No mismatch data'}" Foreground="{StaticResource SemanticAmberBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <TextBlock Text="{Binding SelectedTrack.Record.Confidence.Explanation, FallbackValue=''}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="SETTINGS &amp; ACOUSTID KEY" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6" />
+                            <Border Background="{StaticResource BgSurfaceBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="5" Padding="10">
+                                <StackPanel>
+                                    <TextBlock Text="AcoustID API Key (free at acoustid.org/new-application)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                    <TextBox Text="{Binding Settings.AcoustIdApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Offline Mode (cache &amp; manual editing only)" IsChecked="{Binding Settings.OfflineMode}" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Save Settings" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>
