@@ -448,6 +448,62 @@ export function App() {
     setStatusNotice(`Embedded album cover art into ${target.fileName} (backup created).`);
   };
 
+  const handleEmbedCoverArtBatch = (items: { trackId: string; imageUrl: string }[]) => {
+    if (items.length === 0) return;
+    const byId = new Map(items.map((i) => [i.trackId, i.imageUrl]));
+    const newBackups: ChangeBackupRecord[] = [];
+    let skipped = 0;
+    const updatedIds = new Set<string>();
+    const nextMetaById = new Map<string, AudioMetadataSnapshot>();
+
+    for (const target of tracks) {
+      const imageUrl = byId.get(target.id);
+      if (!imageUrl) continue;
+      const cap = getFormatCapability(target.format);
+      if (!cap.supportsEmbeddedArtwork) {
+        skipped += 1;
+        continue;
+      }
+      const nextMeta: AudioMetadataSnapshot = {
+        ...target.originalMetadata,
+        hasArtwork: true,
+        artworkUrl: imageUrl,
+      };
+      nextMetaById.set(target.id, nextMeta);
+      updatedIds.add(target.id);
+      newBackups.push({
+        backupId: `bkp-art-${Date.now()}-${target.id}`,
+        trackId: target.id,
+        timestampIso: new Date().toISOString(),
+        operationType: 'Artwork Update',
+        originalFilePath: target.filePath,
+        newFilePath: target.filePath,
+        originalMetadata: { ...target.originalMetadata },
+        appliedMetadata: nextMeta,
+        isRestored: false,
+      });
+    }
+
+    if (newBackups.length > 0) {
+      setBackups((prev) => [...newBackups, ...prev]);
+      setTracks((prev) =>
+        prev.map((t) =>
+          updatedIds.has(t.id)
+            ? { ...t, originalMetadata: nextMetaById.get(t.id)!, status: 'Applied' }
+            : t,
+        ),
+      );
+    }
+
+    if (skipped > 0) {
+      setStatusNotice(
+        `Embedded cover art into ${newBackups.length} track(s); skipped ${skipped} unsupported format(s).`,
+      );
+    } else {
+      setStatusNotice(`Embedded cover art into ${newBackups.length} selected track(s) (backups created).`);
+    }
+  };
+
   // Apply approved file renames / folder organization
   const handleApplyRenames = (items: { trackId: string; proposedPath: string }[]) => {
     const byId = new Map(items.map((i) => [i.trackId, i.proposedPath]));
@@ -1121,11 +1177,39 @@ export function App() {
               );
               setStatusNotice(`Marked ${removeIds.length} lower-bitrate duplicate(s) for review.`);
             }}
+            onMarkDuplicatesBatch={(trackIds, marked) => {
+              const idSet = new Set(trackIds);
+              setTracks((prev) =>
+                prev.map((t) =>
+                  idSet.has(t.id) ? { ...t, markedDuplicateRemoval: marked } : t,
+                ),
+              );
+              setStatusNotice(
+                marked
+                  ? `Marked ${trackIds.length} selected track(s) as duplicates.`
+                  : `Cleared duplicate flag on ${trackIds.length} selected track(s).`,
+              );
+            }}
+            onRemoveDuplicatesFromLibrary={(trackIds) => {
+              const idSet = new Set(trackIds);
+              setTracks((prev) => prev.filter((t) => !idSet.has(t.id)));
+              setSelectedIds((prev) => {
+                const next = new Set(prev);
+                for (const id of trackIds) next.delete(id);
+                return next;
+              });
+              setActiveTrackId((curr) => (curr && idSet.has(curr) ? null : curr));
+              setStatusNotice(`Removed ${trackIds.length} track(s) from the library list.`);
+            }}
           />
         )}
 
         {activeSection === 'artwork' && (
-          <ArtworkView tracks={tracks} onEmbedCoverArt={handleEmbedCoverArt} />
+          <ArtworkView
+            tracks={tracks}
+            onEmbedCoverArt={handleEmbedCoverArt}
+            onEmbedCoverArtBatch={handleEmbedCoverArtBatch}
+          />
         )}
 
         {activeSection === 'settings' && (

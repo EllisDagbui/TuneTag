@@ -315,6 +315,17 @@ public sealed class SqliteLibraryRepository : ILibraryRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    public async Task DeleteTrackAsync(string id, CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM tracks WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Clears pooled SQLite connections for this database file so Windows releases
     /// open handles to the database and any WAL/SHM sidecar files before deletion.

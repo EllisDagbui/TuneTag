@@ -56,6 +56,7 @@ public interface ILibraryRepository
     Task UpsertTracksBulkAsync(IEnumerable<TrackRecord> tracks, CancellationToken ct = default);
     Task<IReadOnlyList<TrackRecord>> GetAllTracksAsync(CancellationToken ct = default);
     Task<TrackRecord?> GetByFilePathAsync(string filePath, CancellationToken ct = default);
+    Task DeleteTrackAsync(string id, CancellationToken ct = default);
     Task SaveBackupRecordAsync(ChangeBackupRecord record, CancellationToken ct = default);
     Task<IReadOnlyList<ChangeBackupRecord>> GetBackupHistoryAsync(int limit = 200, CancellationToken ct = default);
     Task MarkBackupRestoredAsync(string backupId, CancellationToken ct = default);

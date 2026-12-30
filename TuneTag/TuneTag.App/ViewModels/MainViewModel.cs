@@ -64,6 +64,8 @@ public sealed partial class DuplicateTrackItemViewModel : ObservableObject
     public TrackRecord Track { get; }
     public bool IsBestQuality { get; }
 
+    [ObservableProperty] private bool _isSelected;
+
     public DuplicateTrackItemViewModel(TrackRecord track, bool isBestQuality)
     {
         Track = track;
@@ -102,6 +104,7 @@ public sealed partial class TrackRowViewModel : ObservableObject
     public TrackRecord Record { get; }
 
     [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] private bool _isArtworkSelected;
     [ObservableProperty] private BitmapImage? _thumbnail;
 
     public TrackRowViewModel(TrackRecord record) => Record = record;
@@ -254,6 +257,16 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private int _duplicateGroupsCount;
     [ObservableProperty] private int _backupHistoryCount;
 
+    // Duplicate & Artwork batch selection state
+    [ObservableProperty] private int _selectedDuplicatesCount;
+    [ObservableProperty] private bool _hasSelectedDuplicates;
+    [ObservableProperty] private string _recycleDuplicatesButtonLabel = "Move to Recycle Bin";
+    [ObservableProperty] private string _removeDuplicatesButtonLabel = "Remove from Library";
+    [ObservableProperty] private int _selectedArtworkCount;
+    [ObservableProperty] private bool _hasSelectedArtwork;
+    [ObservableProperty] private string _fetchArtworkBatchLabel = "Fetch Cover Art";
+    [ObservableProperty] private string _embedArtworkBatchLabel = "Apply Local Image";
+
     // Inspector state
     [ObservableProperty] private bool _isEditingManual;
     [ObservableProperty] private bool _showEvidenceDetails;
@@ -354,6 +367,10 @@ public sealed partial class MainViewModel : ObservableObject
             if (args.PropertyName == nameof(TrackRowViewModel.IsSelected))
             {
                 UpdateSelectionCounters();
+            }
+            else if (args.PropertyName == nameof(TrackRowViewModel.IsArtworkSelected))
+            {
+                UpdateArtworkSelectionCounters();
             }
         };
         return row;
@@ -1348,14 +1365,417 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateSelectionCounters();
     }
 
+    [RelayCommand]
+    private void SelectLowerQualityDuplicates()
+    {
+        foreach (var group in DuplicateGroups)
+        {
+            foreach (var item in group.Items)
+            {
+                item.IsSelected = !item.IsBestQuality;
+            }
+        }
+        UpdateDuplicateSelectionCounters();
+        SetStatus($"Selected {SelectedDuplicatesCount} lower-quality duplicate file(s).", "Info");
+    }
+
+    [RelayCommand]
+    private void SelectGroupLowerQuality(DuplicateGroupViewModel? group)
+    {
+        if (group is null) return;
+        foreach (var item in group.Items)
+        {
+            item.IsSelected = !item.IsBestQuality;
+        }
+        UpdateDuplicateSelectionCounters();
+    }
+
+    [RelayCommand]
+    private void SelectAllDuplicates()
+    {
+        foreach (var group in DuplicateGroups)
+        {
+            foreach (var item in group.Items)
+            {
+                item.IsSelected = true;
+            }
+        }
+        UpdateDuplicateSelectionCounters();
+    }
+
+    [RelayCommand]
+    private void ClearDuplicateSelection()
+    {
+        foreach (var group in DuplicateGroups)
+        {
+            foreach (var item in group.Items)
+            {
+                item.IsSelected = false;
+            }
+        }
+        UpdateDuplicateSelectionCounters();
+    }
+
+    [RelayCommand]
+    private async Task RemoveSelectedDuplicatesFromLibraryAsync()
+    {
+        var selectedIds = DuplicateGroups
+            .SelectMany(g => g.Items)
+            .Where(i => i.IsSelected)
+            .Select(i => i.Track.Id)
+            .Distinct()
+            .ToHashSet(StringComparer.Ordinal);
+
+        if (selectedIds.Count == 0)
+        {
+            SetStatus("Select one or more duplicate tracks first.", "Warn");
+            return;
+        }
+
+        foreach (string id in selectedIds)
+        {
+            await _repository.DeleteTrackAsync(id);
+        }
+
+        _allRows.RemoveAll(r => selectedIds.Contains(r.Record.Id));
+        if (SelectedTrack is not null && selectedIds.Contains(SelectedTrack.Record.Id))
+        {
+            SelectedTrack = _allRows.FirstOrDefault();
+        }
+
+        RefreshFilteredView();
+        RefreshDuplicates();
+        RefreshArtworkLists();
+        RefreshDashboardStats();
+        SetStatus($"Removed {selectedIds.Count} duplicate(s) from TuneTag library (files on disk untouched).", "Success");
+    }
+
+    [RelayCommand]
+    private async Task RecycleSelectedDuplicatesAsync()
+    {
+        var selectedItems = DuplicateGroups
+            .SelectMany(g => g.Items)
+            .Where(i => i.IsSelected)
+            .GroupBy(i => i.Track.Id, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .ToList();
+
+        if (selectedItems.Count == 0)
+        {
+            SetStatus("Select one or more duplicate tracks to move to the Recycle Bin.", "Warn");
+            return;
+        }
+
+        bool removesWholeGroup = DuplicateGroups.Any(g => g.Items.Count > 0 && g.Items.All(i => i.IsSelected));
+        string warning = removesWholeGroup
+            ? $"\n\nWarning: Every copy is selected in at least one group. You may be deleting the last copy of a song."
+            : string.Empty;
+
+        var confirm = MessageBox.Show(
+            $"Move {selectedItems.Count} selected duplicate file(s) to the Windows Recycle Bin and remove them from TuneTag?{warning}",
+            "Confirm Duplicate Cleanup",
+            MessageBoxButton.YesNo,
+            removesWholeGroup ? MessageBoxImage.Warning : MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        int recycled = 0, failed = 0;
+        string? lastError = null;
+        var removedIds = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var item in selectedItems)
+        {
+            try
+            {
+                if (File.Exists(item.FilePath))
+                {
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
+                        item.FilePath,
+                        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                        Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                }
+
+                await _repository.DeleteTrackAsync(item.Track.Id);
+                removedIds.Add(item.Track.Id);
+                recycled++;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex.Message;
+                _logger.Warn($"Failed to recycle duplicate {item.FileName}: {ex.Message}");
+                failed++;
+            }
+        }
+
+        if (removedIds.Count > 0)
+        {
+            _allRows.RemoveAll(r => removedIds.Contains(r.Record.Id));
+            if (SelectedTrack is not null && removedIds.Contains(SelectedTrack.Record.Id))
+            {
+                SelectedTrack = _allRows.FirstOrDefault();
+            }
+        }
+
+        RefreshFilteredView();
+        RefreshDuplicates();
+        RefreshArtworkLists();
+        RefreshDashboardStats();
+        SetStatus(
+            $"Moved {recycled} duplicate file(s) to Recycle Bin." +
+            (failed > 0 ? $" {failed} failed: {lastError}" : string.Empty),
+            failed > 0 ? "Warn" : "Success");
+    }
+
+    [RelayCommand]
+    private void SelectMissingArtwork()
+    {
+        foreach (var row in MissingArtworkTracks) row.IsArtworkSelected = true;
+        UpdateArtworkSelectionCounters();
+        SetStatus($"Selected {SelectedArtworkCount} track(s) missing artwork.", "Info");
+    }
+
+    [RelayCommand]
+    private void SelectEmbeddedArtwork()
+    {
+        foreach (var row in EmbeddedArtworkTracks) row.IsArtworkSelected = true;
+        UpdateArtworkSelectionCounters();
+        SetStatus($"Selected {SelectedArtworkCount} track(s) with embedded artwork.", "Info");
+    }
+
+    [RelayCommand]
+    private void SelectAllArtwork()
+    {
+        foreach (var row in _allRows) row.IsArtworkSelected = true;
+        UpdateArtworkSelectionCounters();
+        SetStatus($"Selected {SelectedArtworkCount} track(s) for artwork actions.", "Info");
+    }
+
+    [RelayCommand]
+    private void ClearArtworkSelection()
+    {
+        foreach (var row in _allRows) row.IsArtworkSelected = false;
+        UpdateArtworkSelectionCounters();
+    }
+
+    [RelayCommand]
+    private async Task FetchCoverArtSelectedAsync()
+    {
+        if (IsBusy) return;
+        var targets = _allRows.Where(r => r.IsArtworkSelected).ToList();
+        if (targets.Count == 0)
+        {
+            SetStatus("Check one or more tracks in Artwork first (or click Select Missing).", "Warn");
+            return;
+        }
+        if (Settings.OfflineMode)
+        {
+            SetStatus("Disable Offline Mode in Settings to fetch cover art from Cover Art Archive.", "Warn");
+            return;
+        }
+
+        IsBusy = true;
+        ProgressPercent = 0;
+        int updated = 0, skipped = 0;
+        string? lastReason = null;
+
+        try
+        {
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var row = targets[i];
+                ProgressPercent = ((i + 1) * 100.0) / targets.Count;
+                ProgressSummary = $"Artwork {i + 1}/{targets.Count}: {row.FileName}";
+
+                var cap = FormatSupportRegistry.GetCapability(row.Record.Format);
+                if (!cap.SupportsEmbeddedArtwork)
+                {
+                    skipped++;
+                    lastReason = $"{row.FormatLabel} does not support embedded artwork.";
+                    continue;
+                }
+
+                string? releaseId = row.Record.ProposedMetadata?.MusicBrainzReleaseId ?? row.Record.OriginalMetadata.MusicBrainzReleaseId;
+                if (string.IsNullOrWhiteSpace(releaseId))
+                {
+                    skipped++;
+                    lastReason = "Track needs to be identified first for a MusicBrainz release ID.";
+                    continue;
+                }
+
+                var art = await _coverArtClient.DownloadFrontCoverAsync(releaseId, Settings.ArtworkMaxDimensionPx);
+                if (!art.Success || art.ImageBytes is null)
+                {
+                    skipped++;
+                    lastReason = art.ErrorMessage ?? "Cover art not found.";
+                    continue;
+                }
+
+                try
+                {
+                    await _backupService.ApplyMetadataWithBackupAsync(row.Record, row.Record.OriginalMetadata, art.ImageBytes, art.MimeType);
+                    row.Thumbnail = DecodeBitmap(art.ImageBytes, 160);
+                    row.IsArtworkSelected = false;
+                    row.NotifyModelChanged();
+                    updated++;
+                }
+                catch (Exception ex)
+                {
+                    skipped++;
+                    lastReason = ex.Message;
+                }
+            }
+
+            RebuildInspectorState(SelectedTrack);
+            await RefreshBackupHistoryAsync();
+            RefreshDashboardStats();
+            RefreshArtworkLists();
+            UpdateArtworkSelectionCounters();
+            ProgressSummary = $"Artwork batch finished ({updated} embedded, {skipped} skipped).";
+            SetStatus(
+                $"Embedded cover art into {updated} track(s)." +
+                (skipped > 0 ? $" {skipped} skipped ({lastReason})." : string.Empty),
+                updated > 0 ? (skipped > 0 ? "Warn" : "Success") : "Warn");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task EmbedLocalArtworkSelectedAsync()
+    {
+        if (IsBusy) return;
+        var targets = _allRows.Where(r => r.IsArtworkSelected).ToList();
+        if (targets.Count == 0)
+        {
+            SetStatus("Check one or more tracks in Artwork first.", "Warn");
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = $"Choose Cover Image for {targets.Count} Track(s)",
+            Filter = "Images|*.jpg;*.jpeg;*.png;*.webp|All Files|*.*"
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        IsBusy = true;
+        ProgressPercent = 0;
+        int updated = 0, skipped = 0;
+        string? lastReason = null;
+
+        try
+        {
+            byte[] bytes = await File.ReadAllBytesAsync(dialog.FileName);
+            string ext = Path.GetExtension(dialog.FileName).ToLowerInvariant();
+            string mime = ext switch
+            {
+                ".png" => "image/png",
+                ".webp" => "image/webp",
+                _ => "image/jpeg"
+            };
+            var decoded = DecodeBitmap(bytes, 160);
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var row = targets[i];
+                ProgressPercent = ((i + 1) * 100.0) / targets.Count;
+                ProgressSummary = $"Embedding art {i + 1}/{targets.Count}: {row.FileName}";
+
+                var cap = FormatSupportRegistry.GetCapability(row.Record.Format);
+                if (!cap.SupportsEmbeddedArtwork)
+                {
+                    skipped++;
+                    lastReason = $"{row.FormatLabel} does not support embedded artwork.";
+                    continue;
+                }
+
+                try
+                {
+                    await _backupService.ApplyMetadataWithBackupAsync(row.Record, row.Record.OriginalMetadata, bytes, mime);
+                    row.Thumbnail = decoded;
+                    row.IsArtworkSelected = false;
+                    row.NotifyModelChanged();
+                    updated++;
+                }
+                catch (Exception ex)
+                {
+                    skipped++;
+                    lastReason = ex.Message;
+                }
+            }
+
+            RebuildInspectorState(SelectedTrack);
+            await RefreshBackupHistoryAsync();
+            RefreshDashboardStats();
+            RefreshArtworkLists();
+            UpdateArtworkSelectionCounters();
+            ProgressSummary = $"Embedded cover art into {updated} track(s).";
+            SetStatus(
+                $"Embedded local cover art into {updated} track(s)." +
+                (skipped > 0 ? $" {skipped} skipped ({lastReason})." : string.Empty),
+                updated > 0 ? (skipped > 0 ? "Warn" : "Success") : "Warn");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Failed to read cover image: {ex.Message}", "Error");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void UpdateDuplicateSelectionCounters()
+    {
+        SelectedDuplicatesCount = DuplicateGroups
+            .SelectMany(g => g.Items)
+            .Where(i => i.IsSelected)
+            .Select(i => i.Track.Id)
+            .Distinct()
+            .Count();
+        HasSelectedDuplicates = SelectedDuplicatesCount > 0;
+        RecycleDuplicatesButtonLabel = SelectedDuplicatesCount > 0
+            ? $"Move to Recycle Bin ({SelectedDuplicatesCount})"
+            : "Move to Recycle Bin";
+        RemoveDuplicatesButtonLabel = SelectedDuplicatesCount > 0
+            ? $"Remove from Library ({SelectedDuplicatesCount})"
+            : "Remove from Library";
+    }
+
+    private void UpdateArtworkSelectionCounters()
+    {
+        SelectedArtworkCount = _allRows.Count(r => r.IsArtworkSelected);
+        HasSelectedArtwork = SelectedArtworkCount > 0;
+        FetchArtworkBatchLabel = SelectedArtworkCount > 0
+            ? $"Fetch Cover Art ({SelectedArtworkCount})"
+            : "Fetch Cover Art";
+        EmbedArtworkBatchLabel = SelectedArtworkCount > 0
+            ? $"Apply Local Image ({SelectedArtworkCount})"
+            : "Apply Local Image";
+    }
+
     private void RefreshDuplicates()
     {
         DuplicateGroups.Clear();
         foreach (var g in _organizer.DetectDuplicates(_allRows.Select(r => r.Record)))
         {
-            DuplicateGroups.Add(new DuplicateGroupViewModel(g));
+            var groupVm = new DuplicateGroupViewModel(g);
+            foreach (var item in groupVm.Items)
+            {
+                item.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(DuplicateTrackItemViewModel.IsSelected))
+                    {
+                        UpdateDuplicateSelectionCounters();
+                    }
+                };
+            }
+            DuplicateGroups.Add(groupVm);
         }
         DuplicateGroupsCount = DuplicateGroups.Count;
+        UpdateDuplicateSelectionCounters();
     }
 
     private void RefreshArtworkLists()
@@ -1373,6 +1793,7 @@ public sealed partial class MainViewModel : ObservableObject
                 MissingArtworkTracks.Add(row);
             }
         }
+        UpdateArtworkSelectionCounters();
     }
 
     private async Task RefreshBackupHistoryAsync()

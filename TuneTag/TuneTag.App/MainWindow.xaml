@@ -938,7 +938,44 @@
                 <StackPanel MaxWidth="980">
                     <TextBlock Text="Duplicate Tracks" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrightBrush}" />
                     <TextBlock Text="Detected via matching Chromaprint fingerprints or identical Artist/Title/duration. Higher bitrate files are marked recommended to keep."
-                               FontSize="12.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,18" />
+                               FontSize="12.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,14" />
+
+                    <!-- Batch Selection & Actions Toolbar -->
+                    <Border Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,14"
+                            Visibility="{Binding DuplicateGroups.Count, Converter={StaticResource HasItemsToVis}}">
+                        <StackPanel>
+                            <DockPanel LastChildFill="False">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Select Lower Quality" Command="{Binding SelectLowerQualityDuplicatesCommand}" Margin="0,0,6,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Select All" Command="{Binding SelectAllDuplicatesCommand}" Margin="0,0,6,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Clear" Command="{Binding ClearDuplicateSelectionCommand}" Margin="0,0,12,0" />
+                                    <Border Width="1" Height="20" Background="{StaticResource BorderHairlineBrush}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="{Binding RemoveDuplicatesButtonLabel}" Command="{Binding RemoveSelectedDuplicatesFromLibraryCommand}" IsEnabled="{Binding HasSelectedDuplicates}" Margin="0,0,6,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="{Binding RecycleDuplicatesButtonLabel}" Command="{Binding RecycleSelectedDuplicatesCommand}" IsEnabled="{Binding HasSelectedDuplicates}" Foreground="{StaticResource SemanticRedBrush}" />
+                                </StackPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding SelectedDuplicatesCount, StringFormat='{}{0} selected'}" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding StatusBannerMessage}" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding StatusBannerMessage, Converter={StaticResource StrToVis}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#8E98A6" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusBannerTone}" Value="Error">
+                                                <Setter Property="Foreground" Value="{StaticResource SemanticRedBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusBannerTone}" Value="Warn">
+                                                <Setter Property="Foreground" Value="{StaticResource SemanticAmberBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusBannerTone}" Value="Success">
+                                                <Setter Property="Foreground" Value="{StaticResource SemanticGreenBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
 
                     <Border Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="22"
                             Visibility="{Binding DuplicateGroups.Count, Converter={StaticResource ZeroToVis}}">
@@ -951,14 +988,18 @@
                                 <Border Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,0,0,12">
                                     <StackPanel>
                                         <DockPanel Margin="0,0,0,8">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding MatchReason}" FontSize="11.5" Foreground="#7E8794" />
-                                            <TextBlock Text="{Binding GroupTitle}" FontSize="13.5" FontWeight="SemiBold" />
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Content="Select Duplicates" Padding="10,4" FontSize="11.5"
+                                                    Command="{Binding DataContext.SelectGroupLowerQualityCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding MatchReason}" FontSize="11.5" Foreground="#7E8794" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding GroupTitle}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <ItemsControl ItemsSource="{Binding Items}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Border Background="{StaticResource BgBaseBrush}" BorderBrush="#232831" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,4,0,0">
                                                         <DockPanel>
+                                                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                                             <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Content="Show in Folder"
                                                                     Command="{Binding DataContext.OpenFileLocationCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                                     CommandParameter="{Binding FilePath}" Margin="10,0,0,0" />
@@ -997,7 +1038,80 @@
                 <StackPanel MaxWidth="980">
                     <TextBlock Text="Album Artwork Manager" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrightBrush}" />
                     <TextBlock Text="Download official front covers from Cover Art Archive (for identified MusicBrainz releases) or embed your own local cover images."
-                               FontSize="12.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,18" />
+                               FontSize="12.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,14" />
+
+                    <!-- Batch Selection & Actions Toolbar -->
+                    <Border Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,16">
+                        <StackPanel>
+                            <DockPanel LastChildFill="False">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Select Missing" Command="{Binding SelectMissingArtworkCommand}" Margin="0,0,6,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Select Embedded" Command="{Binding SelectEmbeddedArtworkCommand}" Margin="0,0,6,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Select All" Command="{Binding SelectAllArtworkCommand}" Margin="0,0,6,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Clear" Command="{Binding ClearArtworkSelectionCommand}" Margin="0,0,12,0" />
+                                    <Border Width="1" Height="20" Background="{StaticResource BorderHairlineBrush}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <Button Content="{Binding FetchArtworkBatchLabel}" Command="{Binding FetchCoverArtSelectedCommand}" Margin="0,0,6,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                                                <Setter Property="IsEnabled" Value="False" />
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding HasSelectedArtwork}" Value="True" />
+                                                            <Condition Binding="{Binding IsBusy}" Value="False" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="IsEnabled" Value="True" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="{Binding EmbedArtworkBatchLabel}" Command="{Binding EmbedLocalArtworkSelectedCommand}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                                <Setter Property="IsEnabled" Value="False" />
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding HasSelectedArtwork}" Value="True" />
+                                                            <Condition Binding="{Binding IsBusy}" Value="False" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="IsEnabled" Value="True" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding SelectedArtworkCount, StringFormat='{}{0} selected'}" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                            </DockPanel>
+
+                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                                <ProgressBar Value="{Binding ProgressPercent}" Maximum="100" Height="6" />
+                                <TextBlock Text="{Binding ActiveBatchStage}" FontSize="11.5" Foreground="#C8D0DA" Margin="0,5,0,0" />
+                            </StackPanel>
+
+                            <TextBlock Text="{Binding StatusBannerMessage}" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding StatusBannerMessage, Converter={StaticResource StrToVis}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#8E98A6" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusBannerTone}" Value="Error">
+                                                <Setter Property="Foreground" Value="{StaticResource SemanticRedBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusBannerTone}" Value="Warn">
+                                                <Setter Property="Foreground" Value="{StaticResource SemanticAmberBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusBannerTone}" Value="Success">
+                                                <Setter Property="Foreground" Value="{StaticResource SemanticGreenBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
 
                     <TextBlock Text="{Binding MissingArtworkTracks.Count, StringFormat='Missing Cover Artwork ({0})'}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
                     <ItemsControl ItemsSource="{Binding MissingArtworkTracks}" Margin="0,0,0,22">
@@ -1005,6 +1119,7 @@
                             <DataTemplate>
                                 <Border Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,8">
                                     <DockPanel>
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsArtworkSelected, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Style="{StaticResource SecondaryButtonStyle}" Content="Fetch Cover Art" Command="{Binding DataContext.FetchCoverArtForTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Margin="0,0,6,0" />
                                             <Button Style="{StaticResource SecondaryButtonStyle}" Content="Choose Image..." Command="{Binding DataContext.EmbedLocalArtworkCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
@@ -1025,6 +1140,7 @@
                             <DataTemplate>
                                 <Border Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,6">
                                     <DockPanel>
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsArtworkSelected, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                         <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Content="Replace..." Command="{Binding DataContext.EmbedLocalArtworkCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
                                         <Border DockPanel.Dock="Left" Width="38" Height="38" CornerRadius="4" Background="#1E232B" Margin="0,0,10,0" ClipToBounds="True">
                                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
