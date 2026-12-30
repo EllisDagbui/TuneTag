@@ -59,17 +59,18 @@ public sealed class AcoustIdClient : IAcoustIdClient, IDisposable
         string apiKey,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(apiKey))
+        string cleanedKey = apiKey.Trim().Trim('"', '\'');
+        if (string.IsNullOrWhiteSpace(cleanedKey))
         {
             throw new InvalidOperationException(
-                "AcoustID API key is not configured. Add your free key in Settings (https://acoustid.org/new-application).");
+                "AcoustID API key is not configured. Register a free Application API key at https://acoustid.org/new-application and paste it in Settings.");
         }
 
         await _rateLimiter.WaitTurnAsync(ct).ConfigureAwait(false);
 
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["client"] = apiKey.Trim(),
+            ["client"] = cleanedKey,
             ["duration"] = Math.Max(1, durationSeconds).ToString(),
             ["fingerprint"] = fingerprint,
             ["meta"] = "recordings recordingids releases releasegroups tracks"
@@ -93,7 +94,7 @@ public sealed class AcoustIdClient : IAcoustIdClient, IDisposable
                 if (errDoc.RootElement.TryGetProperty("error", out var err) &&
                     err.TryGetProperty("message", out var msg))
                 {
-                    throw new InvalidOperationException($"AcoustID error: {msg.GetString()}");
+                    throw new InvalidOperationException(FormatAcoustIdError(msg.GetString()));
                 }
             }
             catch (JsonException)
@@ -106,6 +107,16 @@ public sealed class AcoustIdClient : IAcoustIdClient, IDisposable
         return ParseAcoustIdResponse(json);
     }
 
+    private static string FormatAcoustIdError(string? message)
+    {
+        string raw = string.IsNullOrWhiteSpace(message) ? "AcoustID returned an error." : message.Trim();
+        if (raw.Contains("invalid api key", StringComparison.OrdinalIgnoreCase))
+        {
+            return "AcoustID error: invalid API key. Use an Application API key from acoustid.org/new-application (not a User key from acoustid.org/api-key) with no extra spaces or quotes.";
+        }
+        return $"AcoustID error: {raw}";
+    }
+
     public static IReadOnlyList<IdentificationCandidate> ParseAcoustIdResponse(string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -114,10 +125,10 @@ public sealed class AcoustIdClient : IAcoustIdClient, IDisposable
         if (root.TryGetProperty("status", out var statusProp) &&
             !string.Equals(statusProp.GetString(), "ok", StringComparison.OrdinalIgnoreCase))
         {
-            string msg = root.TryGetProperty("error", out var err) && err.TryGetProperty("message", out var m)
-                ? m.GetString() ?? "AcoustID returned an error."
-                : "AcoustID returned a non-ok status.";
-            throw new InvalidOperationException(msg);
+            string? msg = root.TryGetProperty("error", out var err) && err.TryGetProperty("message", out var m)
+                ? m.GetString()
+                : null;
+            throw new InvalidOperationException(FormatAcoustIdError(msg));
         }
 
         if (!root.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
@@ -253,7 +264,8 @@ public sealed class MusicBrainzClient : IMusicBrainzClient, IDisposable
 {
     private const string BaseUrl = "https://musicbrainz.org/ws/2/recording/";
     private readonly HttpClient _http;
-    private readonly ApiRateLimiter _rateLimiter = new(TimeSpan.FromMilliseconds(1100));
+    private readonly ApiRateLimiter _rateLimiter = new(TimeSpan.FromMilliseconds(1250));
+    private const int MaxAttempts = 3;
 
     public MusicBrainzClient(HttpClient httpClient)
     {
@@ -266,28 +278,56 @@ public sealed class MusicBrainzClient : IMusicBrainzClient, IDisposable
     {
         if (string.IsNullOrWhiteSpace(candidate.RecordingId)) return candidate;
 
-        await _rateLimiter.WaitTurnAsync(ct).ConfigureAwait(false);
-
         string url = $"{BaseUrl}{Uri.EscapeDataString(candidate.RecordingId)}?inc=artists+releases+release-groups+genres+media&fmt=json";
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.UserAgent.Clear();
-        req.Headers.UserAgent.Add(new ProductInfoHeaderValue("TuneTag", "1.0.0"));
-        req.Headers.UserAgent.Add(new ProductInfoHeaderValue("(https://github.com/tunetag-app/tunetag)"));
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-        using var response = await _http.SendAsync(req, ct).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            return candidate;
-        }
-        if (response.StatusCode == HttpStatusCode.ServiceUnavailable || response.StatusCode == HttpStatusCode.TooManyRequests)
-        {
-            throw new HttpRequestException("MusicBrainz rate limit reached. Try again in a moment.", null, response.StatusCode);
+            await _rateLimiter.WaitTurnAsync(ct).ConfigureAwait(false);
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.UserAgent.Clear();
+            req.Headers.UserAgent.Add(new ProductInfoHeaderValue("TuneTag", "1.0.0"));
+            req.Headers.UserAgent.Add(new ProductInfoHeaderValue("(https://github.com/EllisDagbui/TuneTag)"));
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            using var response = await _http.SendAsync(req, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return candidate;
+            }
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable || response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                if (attempt == MaxAttempts)
+                {
+                    // Preserve the valid AcoustID candidate instead of failing the whole track.
+                    return candidate;
+                }
+
+                TimeSpan delay = TimeSpan.FromMilliseconds(1500 * attempt);
+                if (response.Headers.RetryAfter?.Delta is TimeSpan retryDelta && retryDelta > TimeSpan.Zero)
+                {
+                    delay = retryDelta > TimeSpan.FromSeconds(6) ? TimeSpan.FromSeconds(6) : retryDelta;
+                }
+                else if (response.Headers.RetryAfter?.Date is DateTimeOffset retryDate)
+                {
+                    var diff = retryDate - DateTimeOffset.UtcNow;
+                    if (diff > TimeSpan.Zero)
+                    {
+                        delay = diff > TimeSpan.FromSeconds(6) ? TimeSpan.FromSeconds(6) : diff;
+                    }
+                }
+
+                await Task.Delay(delay, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return ParseRecordingJson(json, candidate);
         }
 
-        response.EnsureSuccessStatusCode();
-        string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        return ParseRecordingJson(json, candidate);
+        return candidate;
     }
 
     public static IdentificationCandidate ParseRecordingJson(string json, IdentificationCandidate seed)

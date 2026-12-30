@@ -283,14 +283,22 @@ public sealed class IdentificationPipelineService
                         settings.AcoustIdApiKey,
                         ct).ConfigureAwait(false);
 
-                    // Enrich top 3 candidates with MusicBrainz release/genre/disc details
+                    // Enrich top 3 candidates with MusicBrainz release/genre/disc details.
+                    // If MusicBrainz is rate-limited or unreachable, preserve the AcoustID match.
                     var enriched = new List<IdentificationCandidate>(rawCandidates.Count);
                     for (int i = 0; i < rawCandidates.Count; i++)
                     {
                         if (i < 3)
                         {
-                            var full = await _musicBrainz.EnrichRecordingAsync(rawCandidates[i], ct).ConfigureAwait(false);
-                            enriched.Add(full ?? rawCandidates[i]);
+                            try
+                            {
+                                var full = await _musicBrainz.EnrichRecordingAsync(rawCandidates[i], ct).ConfigureAwait(false);
+                                enriched.Add(full ?? rawCandidates[i]);
+                            }
+                            catch (Exception) when (!ct.IsCancellationRequested)
+                            {
+                                enriched.Add(rawCandidates[i]);
+                            }
                         }
                         else
                         {

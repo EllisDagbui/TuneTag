@@ -1058,7 +1058,8 @@
                                 <Button DockPanel.Dock="Right" Style="{StaticResource LinkButtonStyle}" Content="Get Free AcoustID Key ↗" Command="{Binding OpenAcoustIdKeyPageCommand}" />
                                 <TextBlock Text="AcoustID API Key" FontSize="12" Foreground="#A9B2BE" VerticalAlignment="Center" />
                             </DockPanel>
-                            <TextBox Text="{Binding Settings.AcoustIdApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
+                            <TextBox Text="{Binding Settings.AcoustIdApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" />
+                            <TextBlock Text="Use an Application API key from acoustid.org/new-application (not a personal User key from acoustid.org/api-key)." FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
 
                             <TextBlock Text="Chromaprint Executable (fpcalc.exe)" FontSize="12" Foreground="#A9B2BE" Margin="0,0,0,4" />
                             <DockPanel Margin="0,0,0,4">
