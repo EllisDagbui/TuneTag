@@ -52,10 +52,11 @@ public sealed class MetadataBackupAndApiTests
         string wavPath = Path.Combine(tempDir, "Audio 1.wav");
         string dbPath = Path.Combine(tempDir, "test.db");
 
+        SqliteLibraryRepository? repo = null;
         try
         {
             WriteMinimalValidWav(wavPath);
-            var repo = new SqliteLibraryRepository(dbPath);
+            repo = new SqliteLibraryRepository(dbPath);
             await repo.InitializeAsync();
             var tagService = new TagLibMetadataService();
             var backupService = new BackupAndRestoreService(tagService, repo);
@@ -83,6 +84,7 @@ public sealed class MetadataBackupAndApiTests
         }
         finally
         {
+            repo?.ReleaseConnectionPool();
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
@@ -137,9 +139,10 @@ public sealed class MetadataBackupAndApiTests
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"tunetag_off_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
+        SqliteLibraryRepository? repo = null;
         try
         {
-            var repo = new SqliteLibraryRepository(Path.Combine(tempDir, "off.db"));
+            repo = new SqliteLibraryRepository(Path.Combine(tempDir, "off.db"));
             await repo.InitializeAsync();
 
             var pipeline = new IdentificationPipelineService(
@@ -161,6 +164,7 @@ public sealed class MetadataBackupAndApiTests
         }
         finally
         {
+            repo?.ReleaseConnectionPool();
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }

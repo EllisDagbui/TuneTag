@@ -314,4 +314,14 @@ public sealed class SqliteLibraryRepository : ILibraryRepository
         cmd.CommandText = "DELETE FROM fingerprint_cache;";
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Clears pooled SQLite connections for this database file so Windows releases
+    /// open handles to the database and any WAL/SHM sidecar files before deletion.
+    /// </summary>
+    public void ReleaseConnectionPool()
+    {
+        using var conn = new SqliteConnection(_connectionString);
+        SqliteConnection.ClearPool(conn);
+    }
 }

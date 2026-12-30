@@ -20,9 +20,10 @@ public sealed class PerformanceBenchmarkTests
     public async Task LargeLibraryBenchmark_SqliteScoringAndDuplicateDetection_MeetsResponsivenessTargets(int trackCount)
     {
         string tempDb = Path.Combine(Path.GetTempPath(), $"tunetag_perf_{trackCount}_{Guid.NewGuid():N}.db");
+        SqliteLibraryRepository? repo = null;
         try
         {
-            var repo = new SqliteLibraryRepository(tempDb);
+            repo = new SqliteLibraryRepository(tempDb);
             await repo.InitializeAsync();
             var confidence = new ConfidenceScoringEngine();
             var mismatch = new MismatchDetector();
@@ -68,7 +69,11 @@ public sealed class PerformanceBenchmarkTests
         }
         finally
         {
-            if (File.Exists(tempDb)) File.Delete(tempDb);
+            repo?.ReleaseConnectionPool();
+            foreach (string path in (string[])[tempDb, $"{tempDb}-wal", $"{tempDb}-shm"])
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
         }
     }
 
