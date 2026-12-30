@@ -72,17 +72,37 @@ public sealed class AcoustIdClient : IAcoustIdClient, IDisposable
             ["client"] = apiKey.Trim(),
             ["duration"] = Math.Max(1, durationSeconds).ToString(),
             ["fingerprint"] = fingerprint,
-            ["meta"] = "recordings recordingids releases releasegroups tracks compress"
+            ["meta"] = "recordings recordingids releases releasegroups tracks"
         });
 
-        using var response = await _http.PostAsync(LookupEndpoint, form, ct).ConfigureAwait(false);
+        using var req = new HttpRequestMessage(HttpMethod.Post, LookupEndpoint) { Content = form };
+        req.Headers.UserAgent.Add(new ProductInfoHeaderValue("TuneTag", "1.0.0"));
+
+        using var response = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             throw new HttpRequestException("AcoustID rate limit reached (HTTP 429). Please retry shortly.", null, response.StatusCode);
         }
 
-        response.EnsureSuccessStatusCode();
-        string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            try
+            {
+                using var errDoc = JsonDocument.Parse(json);
+                if (errDoc.RootElement.TryGetProperty("error", out var err) &&
+                    err.TryGetProperty("message", out var msg))
+                {
+                    throw new InvalidOperationException($"AcoustID error: {msg.GetString()}");
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall through to HTTP status error
+            }
+            response.EnsureSuccessStatusCode();
+        }
+
         return ParseAcoustIdResponse(json);
     }
 

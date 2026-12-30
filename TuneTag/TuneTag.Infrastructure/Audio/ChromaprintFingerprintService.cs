@@ -25,7 +25,7 @@ public sealed class ChromaprintFingerprintService : IFingerprintService
             return new FingerprintResult(false, null, 0, "Audio file not found.");
         }
 
-        string fpcalcPath = ResolveExecutable(_resolveFpcalcPath());
+        string fpcalcPath = ResolveFpcalcPath(_resolveFpcalcPath());
         if (string.IsNullOrWhiteSpace(fpcalcPath))
         {
             return new FingerprintResult(
@@ -100,11 +100,11 @@ public sealed class ChromaprintFingerprintService : IFingerprintService
         }
     }
 
-    private static string ResolveExecutable(string configured)
+    public static string ResolveFpcalcPath(string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
         {
-            return configured;
+            return Path.GetFullPath(configured);
         }
 
         string appLocal = Path.Combine(AppContext.BaseDirectory, "fpcalc.exe");
@@ -113,14 +113,35 @@ public sealed class ChromaprintFingerprintService : IFingerprintService
             return appLocal;
         }
 
+        string? processDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrWhiteSpace(processDir))
+        {
+            string besideExe = Path.Combine(processDir, "fpcalc.exe");
+            if (File.Exists(besideExe))
+            {
+                return besideExe;
+            }
+        }
+
+        string localAppData = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "TuneTag",
+            "fpcalc.exe");
+        if (File.Exists(localAppData))
+        {
+            return localAppData;
+        }
+
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrWhiteSpace(pathEnv))
         {
             foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
-                string candidate = Path.Combine(dir.Trim(), "fpcalc.exe");
+                string trimmed = dir.Trim();
+                if (string.IsNullOrEmpty(trimmed)) continue;
+                string candidate = Path.Combine(trimmed, "fpcalc.exe");
                 if (File.Exists(candidate)) return candidate;
-                string unixCandidate = Path.Combine(dir.Trim(), "fpcalc");
+                string unixCandidate = Path.Combine(trimmed, "fpcalc");
                 if (File.Exists(unixCandidate)) return unixCandidate;
             }
         }

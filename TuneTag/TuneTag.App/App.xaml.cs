@@ -58,6 +58,7 @@ public partial class App : Application
             settingsStore,
             settings,
             repository,
+            tagService,
             scanner,
             pipeline,
             backupService,

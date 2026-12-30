@@ -41,7 +41,7 @@ jobs:
             -p:DebugType=None `
             --output publish/win-x64
 
-      - name: Prepare Release directory
+      - name: Prepare Release directory & bundle Chromaprint (fpcalc.exe)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path Release | Out-Null
@@ -49,6 +49,24 @@ jobs:
           if (-not (Test-Path "Release/TuneTag.exe")) {
             throw "Expected Release/TuneTag.exe was not generated."
           }
+
+          $headers = @{ "User-Agent" = "TuneTag-CI-Build" }
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/acoustid/chromaprint/releases/latest" -Headers $headers
+          $asset = $release.assets | Where-Object { $_.name -match "windows-x86_64\.zip$" } | Select-Object -First 1
+          if (-not $asset) {
+            throw "Could not find windows-x86_64 Chromaprint release asset."
+          }
+          $zipPath = Join-Path $env:RUNNER_TEMP $asset.name
+          $extractDir = Join-Path $env:RUNNER_TEMP "chromaprint_extract"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -Headers $headers
+          if (Test-Path $extractDir) { Remove-Item $extractDir -Recurse -Force }
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $fpcalc = Get-ChildItem -Path $extractDir -Recurse -Filter "fpcalc.exe" | Select-Object -First 1
+          if (-not $fpcalc) {
+            throw "fpcalc.exe not found inside $($asset.name)."
+          }
+          Copy-Item -Path $fpcalc.FullName -Destination "Release/fpcalc.exe" -Force
+          Write-Host "Bundled fpcalc.exe from $($asset.name)"
 
       - name: Install Inno Setup 6
         shell: pwsh
@@ -72,5 +90,6 @@ jobs:
           name: TuneTag-Windows-x64-Release
           path: |
             Release/TuneTag.exe
+            Release/fpcalc.exe
             Release/TuneTag-Setup.exe
           if-no-files-found: error

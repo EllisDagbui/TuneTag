@@ -92,8 +92,11 @@ public sealed class LibraryScannerService
             }
         }
 
-        var existingByPath = (await _repository.GetAllTracksAsync(ct).ConfigureAwait(false))
-            .ToDictionary(t => t.FilePath, StringComparer.OrdinalIgnoreCase);
+        var existingByPath = new Dictionary<string, TrackRecord>(StringComparer.OrdinalIgnoreCase);
+        foreach (var existing in await _repository.GetAllTracksAsync(ct).ConfigureAwait(false))
+        {
+            existingByPath[existing.FilePath] = existing;
+        }
 
         var results = new List<TrackRecord>(discoveredFiles.Count);
         var dirtyBatch = new List<TrackRecord>(64);
@@ -227,6 +230,9 @@ public sealed class IdentificationPipelineService
                         failed++;
                         completed++;
                         await _repository.UpsertTrackAsync(track, ct).ConfigureAwait(false);
+                        progress?.Report(new BatchProgressReport(
+                            completed, tracks.Count, succeeded, needsReview, failed,
+                            track.FileName, track.LastError, pauseSource?.IsPaused ?? false));
                         continue;
                     }
 
@@ -261,6 +267,9 @@ public sealed class IdentificationPipelineService
                         failed++;
                         completed++;
                         await _repository.UpsertTrackAsync(track, ct).ConfigureAwait(false);
+                        progress?.Report(new BatchProgressReport(
+                            completed, tracks.Count, succeeded, needsReview, failed,
+                            track.FileName, "Offline — skipped uncached track", pauseSource?.IsPaused ?? false));
                         continue;
                     }
 
@@ -328,9 +337,15 @@ public sealed class IdentificationPipelineService
             completed++;
             await _repository.UpsertTrackAsync(track, ct).ConfigureAwait(false);
 
+            string stageOutcome = !string.IsNullOrWhiteSpace(track.LastError)
+                ? track.LastError
+                : track.Confidence.Level == ConfidenceLevel.Unidentified
+                    ? "No AcoustID match found"
+                    : $"Matched {track.Confidence.OverallPercentage}% ({track.Confidence.Level})";
+
             progress?.Report(new BatchProgressReport(
                 completed, tracks.Count, succeeded, needsReview, failed,
-                track.FileName, "Identification updated.", pauseSource?.IsPaused ?? false));
+                track.FileName, stageOutcome, pauseSource?.IsPaused ?? false));
         }
     }
 
